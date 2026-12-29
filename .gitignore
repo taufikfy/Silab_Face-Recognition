@@ -1,6 +1,8 @@
-# Jangan masukin file/folder MySQL & venv
+# Jangan masukin file/folder MySQL, env & venv
 mysql-data/
 venv/
+.venv/
+.env
 
 # Jangan masukin log dan file sementara
 *.log
