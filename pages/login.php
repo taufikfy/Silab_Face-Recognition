@@ -141,6 +141,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 </button>
             </form>
 
+            <form method="post" class="mt-2">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(csrfToken()) ?>" />
+                <input type="hidden" name="username" value="admin" />
+                <input type="hidden" name="password" value="admin123" />
+                <button type="submit" class="btn btn-soft btn-action w-100">
+                    <i class="bi bi-stars text-primary"></i>
+                    <span>Login Demo Admin (1 Klik)</span>
+                </button>
+            </form>
+
             <div class="text-center mt-4 pt-3 border-top">
                 <a href="../index.php" class="text-decoration-none small fw-semibold text-secondary">
                     <i class="bi bi-house-door me-1"></i>Kembali ke Halaman Presensi

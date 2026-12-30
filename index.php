@@ -3,8 +3,11 @@ require_once __DIR__ . '/includes/functions.php';
 
 $stats = getDashboardStats();
 $recentAttendance = getRecentAttendanceToday(5);
-$deepfaceApiUrl = getenv('DEEPFACE_API_URL') ?: 'http://localhost:5001/verify';
-$deepfaceHealthUrl = getenv('DEEPFACE_HEALTH_URL') ?: preg_replace('#/verify$#', '/health', $deepfaceApiUrl);
+$deepfaceApiUrl = trim((string) (getenv('DEEPFACE_API_URL') ?: ''));
+$useDeepfaceApi = $deepfaceApiUrl !== '';
+$deepfaceHealthUrl = $useDeepfaceApi
+    ? (getenv('DEEPFACE_HEALTH_URL') ?: preg_replace('#/verify$#', '/health', $deepfaceApiUrl))
+    : '';
 $cooldownSeconds = getCooldownSeconds();
 $labStartTime = getLabStartTime();
 $autoScanEnabled = isAutoScanEnabled();
@@ -292,8 +295,19 @@ $serverTimeIso = date('c');
     <script src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.js"></script>
 
     <script>
+        const USE_DEEPFACE_API = <?= json_encode($useDeepfaceApi) ?>;
         const DEEPFACE_API_URL = <?= json_encode($deepfaceApiUrl, JSON_UNESCAPED_SLASHES) ?>;
         const DEEPFACE_HEALTH_URL = <?= json_encode($deepfaceHealthUrl, JSON_UNESCAPED_SLASHES) ?>;
+        let browserFaceMatcher = null;
+        let browserStudentMap = {};
+        let recognitionLoaded = false;
+
+        function setApiStatusPill(state, text) {
+            const pill = document.getElementById('api-status-pill');
+            const label = document.getElementById('api-status-text');
+            if (pill) pill.className = `api-status-pill ${state}`;
+            if (label) label.textContent = text;
+        }
 
         // ===== Dark Mode & Fullscreen Kiosk Controls =====
         (function initThemeAndKiosk() {
@@ -335,8 +349,10 @@ $serverTimeIso = date('c');
 
         // ===== Live API Health Monitor =====
         (function initApiHealthMonitor() {
-            const pill = document.getElementById('api-status-pill');
-            const label = document.getElementById('api-status-text');
+            if (!USE_DEEPFACE_API) {
+                setApiStatusPill('warming', 'Memuat Browser FaceNet...');
+                return;
+            }
 
             async function checkHealth() {
                 try {
@@ -347,20 +363,124 @@ $serverTimeIso = date('c');
                     if (!res.ok) throw new Error('HTTP ' + res.status);
                     const data = await res.json();
                     if (data.model_ready) {
-                        pill.className = 'api-status-pill online';
-                        label.textContent = `AI Online • ${data.model || 'DeepFace'}`;
+                        setApiStatusPill('online', `AI Online • ${data.model || 'DeepFace'}`);
                     } else {
-                        pill.className = 'api-status-pill warming';
-                        label.textContent = `Memuat ${data.model || 'Model'}...`;
+                        setApiStatusPill('warming', `Memuat ${data.model || 'Model'}...`);
                     }
                 } catch (e) {
-                    pill.className = 'api-status-pill offline';
-                    label.textContent = 'AI Offline';
+                    setApiStatusPill('offline', 'AI Offline');
                 }
             }
             checkHealth();
             setInterval(checkHealth, 15000);
         })();
+
+        async function loadImageElement(src) {
+            return new Promise((resolve, reject) => {
+                const img = new Image();
+                img.crossOrigin = 'anonymous';
+                img.onload = () => resolve(img);
+                img.onerror = reject;
+                img.src = src;
+            });
+        }
+
+        async function buildBrowserFaceMatcher() {
+            if (USE_DEEPFACE_API || !recognitionLoaded) return;
+            try {
+                const res = await fetch('pages/faces_api.php', { cache: 'no-store' });
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                const payload = await res.json();
+                const students = Array.isArray(payload.students) ? payload.students : [];
+                const labeled = [];
+                browserStudentMap = {};
+
+                for (const st of students) {
+                    browserStudentMap[st.nim] = st;
+                    let vectors = [];
+                    if (Array.isArray(st.descriptors) && st.descriptors.length > 0) {
+                        vectors = st.descriptors
+                            .filter(d => Array.isArray(d) && d.length === 128)
+                            .map(d => new Float32Array(d));
+                    } else if (st.photo_url) {
+                        try {
+                            const img = await loadImageElement(st.photo_url);
+                            const det = await faceapi
+                                .detectSingleFace(img, new faceapi.TinyFaceDetectorOptions({ scoreThreshold: 0.35 }))
+                                .withFaceLandmarks(true)
+                                .withFaceDescriptor();
+                            if (det && det.descriptor) {
+                                vectors = [det.descriptor];
+                                // Cache 128-D descriptor back to Neon DB so future visits load instantaneously
+                                fetch('pages/faces_api.php', {
+                                    method: 'POST',
+                                    headers: { 'Content-Type': 'application/json' },
+                                    body: JSON.stringify({
+                                        nim: st.nim,
+                                        descriptors: [Array.from(det.descriptor, v => Math.round(v * 100000) / 100000)]
+                                    })
+                                }).catch(() => {});
+                            }
+                        } catch (imgErr) {
+                            console.warn('Skip face seed image:', st.nim, imgErr);
+                        }
+                    }
+
+                    if (vectors.length > 0) {
+                        labeled.push(new faceapi.LabeledFaceDescriptors(st.nim, vectors));
+                    }
+                }
+
+                browserFaceMatcher = labeled.length > 0
+                    ? new faceapi.FaceMatcher(labeled, 0.56)
+                    : null;
+
+                setApiStatusPill('online', `AI Online • FaceNet (${labeled.length} wajah)`);
+            } catch (err) {
+                console.error('Failed to build browser face matcher:', err);
+                setApiStatusPill('offline', 'AI Gagal Dimuat');
+            }
+        }
+
+        async function verifyFaceInBrowser(captureCanvas, imageDataUrl) {
+            if (!recognitionLoaded) {
+                return { status: 'error', message: 'Model FaceNet browser masih dimuat. Tunggu sebentar lalu coba lagi.' };
+            }
+            if (!browserFaceMatcher) {
+                await buildBrowserFaceMatcher();
+            }
+            const det = await faceapi
+                .detectSingleFace(captureCanvas, new faceapi.TinyFaceDetectorOptions({ scoreThreshold: 0.45 }))
+                .withFaceLandmarks(true)
+                .withFaceDescriptor();
+
+            if (!det || !det.descriptor) {
+                return { status: 'error', message: 'Wajah tidak terdeteksi jelas di kamera. Pastikan pencahayaan cukup.' };
+            }
+
+            if (!browserFaceMatcher) {
+                return { status: 'error', message: 'Belum ada wajah mahasiswa terdaftar. Silakan registrasi wajah terlebih dahulu.' };
+            }
+
+            const best = browserFaceMatcher.findBestMatch(det.descriptor);
+            const rawB64 = imageDataUrl.split(',')[1] || '';
+            if (!best || best.label === 'unknown') {
+                return {
+                    status: 'error',
+                    message: 'Wajah tidak cocok dengan mahasiswa terdaftar. Klik menu Registrasi di kanan atas untuk mendaftarkan wajah Anda.',
+                    framed_image: rawB64
+                };
+            }
+
+            const matched = browserStudentMap[best.label] || {};
+            return {
+                status: 'success',
+                identity: best.label,
+                name: matched.name || best.label,
+                distance: best.distance,
+                framed_image: rawB64
+            };
+        }
 
         // ===== Live Server-Synced Clock (WIB) =====
         (function initLiveClock() {
@@ -722,12 +842,17 @@ $serverTimeIso = date('c');
             const imageData = captureCanvas.toDataURL('image/jpeg', 0.92);
 
             try {
-                const verifyRes = await fetch(DEEPFACE_API_URL, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ image: imageData.split(',')[1] })
-                });
-                const verifyData = await verifyRes.json();
+                let verifyData;
+                if (USE_DEEPFACE_API) {
+                    const verifyRes = await fetch(DEEPFACE_API_URL, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ image: imageData.split(',')[1] })
+                    });
+                    verifyData = await verifyRes.json();
+                } else {
+                    verifyData = await verifyFaceInBrowser(captureCanvas, imageData);
+                }
 
                 if (verifyData.status !== 'success') {
                     setViewportState('state-warn');
@@ -992,6 +1117,17 @@ $serverTimeIso = date('c');
                     console.warn('Landmark model unavailable, falling back to basic auto-scan:', lmErr);
                     landmarksLoaded = false;
                     livenessMode = false;
+                }
+                if (!USE_DEEPFACE_API) {
+                    faceapi.nets.faceRecognitionNet.loadFromUri(weightsUri)
+                        .then(() => {
+                            recognitionLoaded = true;
+                            return buildBrowserFaceMatcher();
+                        })
+                        .catch((recErr) => {
+                            console.error('Failed to load faceRecognitionNet:', recErr);
+                            setApiStatusPill('offline', 'AI Browser Gagal');
+                        });
                 }
             } catch (error) {
                 console.error('Failed to load Face-API models:', error);

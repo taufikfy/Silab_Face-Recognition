@@ -7,7 +7,7 @@ $error = '';
 $success = '';
 $nimValue = '';
 $nameValue = '';
-$deepfaceValidateUrl = getenv('DEEPFACE_VALIDATE_URL') ?: 'http://localhost:5001/validate-face';
+$deepfaceValidateUrl = trim((string) (getenv('DEEPFACE_VALIDATE_URL') ?: ''));
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $csrf = $_POST['csrf_token'] ?? '';
@@ -18,6 +18,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $_POST['face_data_2'] ?? '',
         $_POST['face_data_3'] ?? '',
     ];
+    $descriptorsRaw = trim((string) ($_POST['face_descriptors'] ?? ''));
+    $descriptorJson = null;
+    if ($descriptorsRaw !== '') {
+        $decodedDesc = json_decode($descriptorsRaw, true);
+        if (is_array($decodedDesc) && !empty($decodedDesc)) {
+            $descriptorJson = json_encode(array_values($decodedDesc));
+        }
+    }
     $nimValue = $nim;
     $nameValue = $name;
 
@@ -34,35 +42,46 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $cleanName = sanitizeFilenamePart($name);
             $savedFiles = [];
             $primaryFilename = '';
+            $facesDir = __DIR__ . '/../faces';
+            $canWriteDisk = is_dir($facesDir) && is_writable($facesDir) && !getenv('VERCEL');
+            $countSaved = 0;
 
             foreach ($photosRaw as $idx => $b64) {
                 $b64 = trim($b64);
                 if ($b64 === '') {
                     continue;
                 }
-                $b64 = preg_replace('#^data:image/\w+;base64,#i', '', $b64);
-                $b64 = str_replace(' ', '+', $b64);
-                $decoded = base64_decode($b64, true);
+                $cleanB64 = preg_replace('#^data:image/\w+;base64,#i', '', $b64);
+                $cleanB64 = str_replace(' ', '+', $cleanB64);
+                $decoded = base64_decode($cleanB64, true);
                 if ($decoded === false || strlen($decoded) < 100) {
                     continue;
                 }
-                $slotNum = $idx + 1;
-                $filename = $slotNum === 1
-                    ? "{$nim}_{$cleanName}.jpg"
-                    : "{$nim}_{$cleanName}__{$slotNum}.jpg";
-                $targetPath = __DIR__ . '/../faces/' . $filename;
-                if (file_put_contents($targetPath, $decoded) !== false) {
-                    $savedFiles[] = $targetPath;
+
+                if ($canWriteDisk) {
+                    $slotNum = $idx + 1;
+                    $filename = $slotNum === 1
+                        ? "{$nim}_{$cleanName}.jpg"
+                        : "{$nim}_{$cleanName}__{$slotNum}.jpg";
+                    $targetPath = $facesDir . '/' . $filename;
+                    if (@file_put_contents($targetPath, $decoded) !== false) {
+                        $savedFiles[] = $targetPath;
+                        $countSaved++;
+                        if ($primaryFilename === '') {
+                            $primaryFilename = $filename;
+                        }
+                    }
+                } else {
+                    $countSaved++;
                     if ($primaryFilename === '') {
-                        $primaryFilename = $filename;
+                        $primaryFilename = 'data:image/jpeg;base64,' . $cleanB64;
                     }
                 }
             }
 
             if ($primaryFilename !== '') {
-                if (registerStudent($nim, $name, $primaryFilename)) {
+                if (registerStudent($nim, $name, $primaryFilename, $descriptorJson)) {
                     clearDeepFaceCache();
-                    $countSaved = count($savedFiles);
                     $success = "Mahasiswa '$name' (NIM: $nim) berhasil diregistrasi dengan {$countSaved} foto wajah!";
                     $nimValue = '';
                     $nameValue = '';
@@ -73,7 +92,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
                 }
             } else {
-                $error = "Gagal menyimpan file foto. Periksa izin folder /faces/.";
+                $error = "Gagal menyimpan foto wajah. Pastikan foto berhasil diambil lalu coba lagi.";
             }
         }
     }
@@ -149,6 +168,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             <input type="hidden" id="face_data_1" name="face_data_1" />
             <input type="hidden" id="face_data_2" name="face_data_2" />
             <input type="hidden" id="face_data_3" name="face_data_3" />
+            <input type="hidden" id="face_descriptors" name="face_descriptors" />
 
             <div class="row g-4 align-items-start">
                 <!-- Left: Student Identity Form -->
@@ -324,10 +344,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             let activeSlot = 1;
             let capturedSlots = { 1: '', 2: '', 3: '' };
+            let capturedDescriptors = { 1: null, 2: null, 3: null };
             let modelsLoaded = false;
+            let recognitionReady = false;
             let lastFaceCount = -1;
             let detectTimer = null;
             let detecting = false;
+
+            function syncDescriptorsInput() {
+                const list = [1, 2, 3].map(s => capturedDescriptors[s]).filter(Boolean);
+                const el = document.getElementById('face_descriptors');
+                if (el) el.value = list.length ? JSON.stringify(list) : '';
+            }
 
             function setStatus(type, icon, text) {
                 detectionStatus.className = `status-banner ${type} mb-3`;
@@ -381,17 +409,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     e.stopPropagation();
                     const slot = parseInt(btn.dataset.clear, 10);
                     capturedSlots[slot] = '';
+                    capturedDescriptors[slot] = null;
+                    syncDescriptorsInput();
                     activeSlot = slot;
                     refreshSlotsUI();
                 });
             });
 
             async function initCameraAndModels() {
+                const weightsUri = 'https://raw.githubusercontent.com/justadudewhohacks/face-api.js/refs/heads/master/weights';
                 try {
-                    await faceapi.nets.tinyFaceDetector.loadFromUri('https://raw.githubusercontent.com/justadudewhohacks/face-api.js/refs/heads/master/weights');
+                    await faceapi.nets.tinyFaceDetector.loadFromUri(weightsUri);
                     modelsLoaded = true;
+                    Promise.all([
+                        faceapi.nets.faceLandmark68TinyNet.loadFromUri(weightsUri),
+                        faceapi.nets.faceRecognitionNet.loadFromUri(weightsUri)
+                    ]).then(() => {
+                        recognitionReady = true;
+                    }).catch(() => {
+                        recognitionReady = false;
+                    });
                 } catch (e) {
-                    liveFacePill.textContent = 'Validasi Server';
+                    liveFacePill.textContent = 'Validasi Kamera';
                 }
 
                 try {
@@ -456,34 +495,54 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
 
                 const offCanvas = document.createElement('canvas');
-                offCanvas.width = video.videoWidth;
-                offCanvas.height = video.videoHeight;
+                const maxDim = 420;
+                const scale = Math.min(1, maxDim / Math.max(video.videoWidth, video.videoHeight));
+                offCanvas.width = Math.round(video.videoWidth * scale);
+                offCanvas.height = Math.round(video.videoHeight * scale);
                 const ctx = offCanvas.getContext('2d');
-                ctx.translate(video.videoWidth, 0);
+                ctx.translate(offCanvas.width, 0);
                 ctx.scale(-1, 1);
                 ctx.drawImage(video, 0, 0, offCanvas.width, offCanvas.height);
-                const imageData = offCanvas.toDataURL('image/jpeg', 0.92);
+                const imageData = offCanvas.toDataURL('image/jpeg', 0.84);
 
                 captureBtn.disabled = true;
                 const prevText = captureBtnLabel.textContent;
-                captureBtnLabel.textContent = 'Memvalidasi wajah dengan AI...';
+                captureBtnLabel.textContent = 'Mengekstrak fitur wajah AI...';
 
-                // Validasi server via Flask /validate-face (fallback mulus jika API offline)
+                // Ekstrak 128-D face embedding di browser (untuk Face Recognition live tanpa server GPU)
+                let descriptorArr = null;
+                if (recognitionReady) {
+                    try {
+                        const det = await faceapi
+                            .detectSingleFace(offCanvas, new faceapi.TinyFaceDetectorOptions({ scoreThreshold: 0.45 }))
+                            .withFaceLandmarks(true)
+                            .withFaceDescriptor();
+                        if (det && det.descriptor) {
+                            descriptorArr = Array.from(det.descriptor, v => Math.round(v * 100000) / 100000);
+                        }
+                    } catch (e) {
+                        descriptorArr = null;
+                    }
+                }
+
+                // Validasi server via Flask /validate-face (hanya jika DEEPFACE_VALIDATE_URL dikonfigurasi)
                 let serverValid = true;
                 let serverMsg = '';
-                try {
-                    const res = await fetch(VALIDATE_API_URL, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ image: imageData.split(',')[1] })
-                    });
-                    if (res.ok) {
-                        const vData = await res.json();
-                        serverValid = !!vData.valid;
-                        serverMsg = vData.message || '';
+                if (VALIDATE_API_URL) {
+                    try {
+                        const res = await fetch(VALIDATE_API_URL, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ image: imageData.split(',')[1] })
+                        });
+                        if (res.ok) {
+                            const vData = await res.json();
+                            serverValid = !!vData.valid;
+                            serverMsg = vData.message || '';
+                        }
+                    } catch (e) {
+                        // Fallback ke validasi client face-api.js
                     }
-                } catch (e) {
-                    // Jika server validasi tidak terjangkau, tetap andalkan validasi client face-api.js
                 }
 
                 captureBtn.disabled = false;
@@ -495,7 +554,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
 
                 capturedSlots[activeSlot] = imageData;
-                setStatus('success', 'bi-patch-check-fill', `Foto ${slotTitles[activeSlot]} berhasil diambil & tervalidasi!`);
+                capturedDescriptors[activeSlot] = descriptorArr;
+                syncDescriptorsInput();
+                setStatus('success', 'bi-patch-check-fill', `Foto ${slotTitles[activeSlot]} berhasil diambil & diekstrak fitur AI-nya!`);
 
                 // Otomatis pindah ke slot berikutnya yang masih kosong
                 const nextEmpty = [1, 2, 3].find(s => !capturedSlots[s]);

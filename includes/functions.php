@@ -4,8 +4,20 @@ require_once __DIR__ . '/../config/database.php';
 
 // ===== Session & CSRF Helpers =====
 function ensureSessionStarted() {
+    global $pdo, $silabDbSchema, $silabUseNeonSessions;
     if (session_status() === PHP_SESSION_NONE) {
+        if (!empty($silabUseNeonSessions) && isset($pdo) && $pdo instanceof PDO) {
+            require_once __DIR__ . '/session_handler.php';
+            session_name('silab_session');
+            session_set_save_handler(new SilabNeonSessionHandler($pdo, $silabDbSchema ?? 'silab', 7200), true);
+        }
+        $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+            || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https')
+            || (bool) getenv('VERCEL');
         session_set_cookie_params([
+            'lifetime' => 7200,
+            'path'     => '/',
+            'secure'   => $isHttps,
             'httponly' => true,
             'samesite' => 'Lax',
         ]);
@@ -138,13 +150,39 @@ function sanitizeFilenamePart($str) {
     return trim($clean, '_') ?: 'Mahasiswa';
 }
 
-function registerStudent($nim, $name, $photoFilename) {
+function registerStudent($nim, $name, $photoFilename, $faceDescriptor = null) {
     global $pdo;
     try {
+        if ($faceDescriptor !== null && $faceDescriptor !== '') {
+            $stmt = $pdo->prepare("INSERT INTO students (nim, name, photo, face_descriptor) VALUES (?, ?, ?, ?)");
+            return $stmt->execute([$nim, $name, $photoFilename, $faceDescriptor]);
+        }
         $stmt = $pdo->prepare("INSERT INTO students (nim, name, photo) VALUES (?, ?, ?)");
         return $stmt->execute([$nim, $name, $photoFilename]);
     } catch (PDOException $e) {
         error_log("Error registering student: " . $e->getMessage());
+        return false;
+    }
+}
+
+function getStudentWithDescriptorByNIM($nim) {
+    global $pdo;
+    $stmt = $pdo->prepare("SELECT id, nim, name, photo, face_descriptor FROM students WHERE nim = ?");
+    $stmt->execute([$nim]);
+    return $stmt->fetch(PDO::FETCH_ASSOC);
+}
+
+function getAllStudentsWithDescriptors() {
+    global $pdo;
+    return $pdo->query("SELECT id, nim, name, photo, face_descriptor FROM students ORDER BY id DESC")->fetchAll(PDO::FETCH_ASSOC);
+}
+
+function updateStudentFaceDescriptor($nim, $descriptorJson) {
+    global $pdo;
+    try {
+        $stmt = $pdo->prepare("UPDATE students SET face_descriptor = ? WHERE nim = ?");
+        return $stmt->execute([$descriptorJson, $nim]);
+    } catch (PDOException $e) {
         return false;
     }
 }
@@ -180,7 +218,10 @@ function getAllStudents($search = '') {
     return $pdo->query("SELECT id, nim, name, photo, ragister_at FROM students ORDER BY id DESC")->fetchAll(PDO::FETCH_ASSOC);
 }
 
-function getStudentPhotoCount($nim) {
+function getStudentPhotoCount($nim, $photo = '') {
+    if (is_string($photo) && str_starts_with($photo, 'data:image/')) {
+        return 1;
+    }
     $facesDir = __DIR__ . '/../faces';
     $safeNim = preg_replace('/[^A-Za-z0-9_-]/', '', (string)$nim);
     if ($safeNim === '') {
@@ -264,8 +305,17 @@ function updateStudent($id, $newNim, $newName, $uploadedFile = null) {
                 @unlink($f);
             }
         }
-        if (!move_uploaded_file($tmpPath, $facesDir . '/' . $newPrimaryPhoto)) {
-            return ['ok' => false, 'message' => 'Gagal menyimpan foto wajah baru.'];
+        if (is_writable($facesDir)) {
+            if (!move_uploaded_file($tmpPath, $facesDir . '/' . $newPrimaryPhoto)) {
+                return ['ok' => false, 'message' => 'Gagal menyimpan foto wajah baru.'];
+            }
+        } else {
+            $rawBytes = @file_get_contents($tmpPath);
+            if ($rawBytes === false) {
+                return ['ok' => false, 'message' => 'Gagal membaca foto wajah baru.'];
+            }
+            $mime = $imgInfo['mime'] ?? 'image/jpeg';
+            $newPrimaryPhoto = 'data:' . $mime . ';base64,' . base64_encode($rawBytes);
         }
         $photosChanged = true;
     } elseif ($newNim !== $oldNim || $newName !== $student['name']) {

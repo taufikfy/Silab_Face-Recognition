@@ -1,0 +1,11 @@
+.git
+.env
+*.pkl
+faces/*.pkl
+deepface_api.py
+requirements.txt
+php.Dockerfile
+python.Dockerfile
+docker-compose.yml
+attendance_log.txt
+attendance_error_log.txt

@@ -153,15 +153,18 @@ $activePage = 'students';
                             </tr>
                         <?php else: ?>
                             <?php foreach ($students as $student):
-                                $photoFile = basename($student['photo'] ?? '');
-                                $photoExists = $photoFile !== '' && is_file(__DIR__ . '/../faces/' . $photoFile);
+                                $rawPhoto = trim((string) ($student['photo'] ?? ''));
+                                $isDataUri = str_starts_with($rawPhoto, 'data:image/');
+                                $photoFile = $isDataUri ? '' : basename($rawPhoto);
+                                $photoExists = $isDataUri || ($photoFile !== '' && is_file(__DIR__ . '/../faces/' . $photoFile));
+                                $photoSrc = $isDataUri ? $rawPhoto : '../faces/' . rawurlencode($photoFile);
                                 $initials = strtoupper(substr(trim($student['name']), 0, 2));
-                                $photoCount = getStudentPhotoCount($student['nim']);
+                                $photoCount = getStudentPhotoCount($student['nim'], $rawPhoto);
                             ?>
                                 <tr>
                                     <td>
                                         <?php if ($photoExists): ?>
-                                            <img src="../faces/<?= rawurlencode($photoFile) ?>" alt="<?= htmlspecialchars($student['name']) ?>" class="student-thumb" />
+                                            <img src="<?= htmlspecialchars($photoSrc) ?>" alt="<?= htmlspecialchars($student['name']) ?>" class="student-thumb" />
                                         <?php else: ?>
                                             <span class="avatar-initials"><?= htmlspecialchars($initials) ?></span>
                                         <?php endif; ?>
