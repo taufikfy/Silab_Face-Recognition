@@ -25,7 +25,7 @@ $serverTimeIso = date('c');
     </script>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet" />
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet" />
-    <link href="assets/css/style.css?v=2" rel="stylesheet" />
+    <link href="assets/css/style.css?v=3" rel="stylesheet" />
 </head>
 <body>
     <!-- Sticky Frosted Navbar -->
@@ -122,8 +122,8 @@ $serverTimeIso = date('c');
             <!-- Left Column: Unified Auto Face Scanner -->
             <div class="col-lg-7">
                 <div class="modern-card">
-                    <div class="modern-card-header">
-                        <div>
+                    <div class="modern-card-header flex-nowrap">
+                        <div class="min-w-0">
                             <h1 class="h5 fw-bold mb-0">Presensi Wajah Otomatis</h1>
                             <p class="text-muted small mb-0">Masuk &amp; Keluar otomatis • Jam masuk lab <span class="font-mono-num fw-semibold"><?= htmlspecialchars($labStartTime) ?></span></p>
                         </div>

@@ -46,7 +46,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     </script>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet" />
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet" />
-    <link href="../assets/css/style.css?v=2" rel="stylesheet" />
+    <link href="../assets/css/style.css?v=3" rel="stylesheet" />
 </head>
 <body>
     <header class="app-navbar">
@@ -65,9 +65,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 <button type="button" id="themeToggleBtn" class="btn btn-soft btn-sm px-2" style="min-height:40px;min-width:40px;" title="Ganti tema Gelap / Terang" aria-label="Ganti tema Gelap atau Terang">
                     <i class="bi bi-moon-stars-fill"></i>
                 </button>
-                <a href="../index.php" class="nav-pill-link">
+                <a href="../index.php" class="nav-pill-link flex-shrink-0 text-nowrap">
                     <i class="bi bi-arrow-left"></i>
-                    <span>Kembali ke Presensi</span>
+                    <span>Kembali<span class="d-none d-sm-inline"> ke Presensi</span></span>
                 </a>
             </div>
         </div>

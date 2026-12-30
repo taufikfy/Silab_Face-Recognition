@@ -56,7 +56,7 @@ $activePage = 'students';
     </script>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet" />
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet" />
-    <link href="../assets/css/style.css?v=2" rel="stylesheet" />
+    <link href="../assets/css/style.css?v=3" rel="stylesheet" />
 </head>
 <body>
     <?php include __DIR__ . '/_navbar.php'; ?>
@@ -106,12 +106,12 @@ $activePage = 'students';
                             />
                         </div>
                     </div>
-                    <div class="col-auto">
+                    <div class="col-12 col-sm-auto d-grid">
                         <button type="submit" class="btn btn-brand px-3" style="min-height: 44px;">Cari</button>
                     </div>
                     <?php if ($search !== ''): ?>
-                        <div class="col-auto">
-                            <a href="students.php" class="btn btn-soft px-3 d-inline-flex align-items-center" style="min-height: 44px;">Reset</a>
+                        <div class="col-12 col-sm-auto d-grid">
+                            <a href="students.php" class="btn btn-soft px-3 d-inline-flex align-items-center justify-content-center" style="min-height: 44px;">Reset</a>
                         </div>
                     <?php endif; ?>
                 </form>
