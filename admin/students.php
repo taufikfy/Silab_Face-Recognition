@@ -56,7 +56,7 @@ $activePage = 'students';
     </script>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet" />
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet" />
-    <link href="../assets/css/style.css" rel="stylesheet" />
+    <link href="../assets/css/style.css?v=2" rel="stylesheet" />
 </head>
 <body>
     <?php include __DIR__ . '/_navbar.php'; ?>

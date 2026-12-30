@@ -51,6 +51,7 @@
 html {
     scroll-behavior: smooth;
     -webkit-font-smoothing: antialiased;
+    overflow-x: clip;
 }
 
 body {
@@ -65,6 +66,12 @@ body {
     display: flex;
     flex-direction: column;
     margin: 0;
+    overflow-x: clip;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.table-responsive {
+    -webkit-overflow-scrolling: touch;
 }
 
 main {
@@ -1381,6 +1388,10 @@ main {
 }
 
 @media (max-width: 767.98px) {
+    body {
+        background-attachment: scroll;
+    }
+
     .app-navbar {
         padding: 0.6rem 0;
     }
@@ -1418,13 +1429,36 @@ main {
         font-size: 0.72rem;
     }
 
-    .modern-card-header,
+    .modern-card-header {
+        flex-wrap: wrap;
+        padding: 1rem;
+    }
+
     .modern-card-body {
-        padding: 1.05rem;
+        padding: 1rem;
+    }
+
+    .hero-cta-card {
+        padding: 1.15rem;
+    }
+
+    .scan-result-card {
+        padding: 0.85rem;
+        gap: 0.75rem;
+    }
+
+    .scan-result-thumb {
+        width: 52px;
+        height: 52px;
+    }
+
+    .auth-stage {
+        min-height: calc(100dvh - 64px);
+        padding: 1.25rem 0.75rem;
     }
 
     .auth-card {
-        padding: 1.5rem;
+        padding: 1.4rem;
     }
 
     .confirm-info-grid {
@@ -1438,7 +1472,8 @@ main {
 
     .modern-table thead th,
     .modern-table tbody td {
-        padding: 0.75rem 0.9rem;
+        padding: 0.7rem 0.85rem;
+        font-size: 0.82rem;
     }
 }
 
@@ -1446,13 +1481,84 @@ main {
     .kpi-grid-mobile .kpi-card {
         flex-direction: column;
         align-items: flex-start;
-        gap: 0.5rem;
-        padding: 0.85rem;
+        gap: 0.45rem;
+        padding: 0.7rem 0.6rem;
+        height: 100%;
     }
 
     .kpi-grid-mobile .kpi-icon {
-        width: 34px;
-        height: 34px;
-        font-size: 0.95rem;
+        width: 32px;
+        height: 32px;
+        font-size: 0.9rem;
+    }
+
+    .kpi-grid-mobile .kpi-label {
+        font-size: 0.66rem;
+        line-height: 1.2;
+    }
+
+    .kpi-grid-mobile .kpi-value {
+        font-size: 1.15rem;
+    }
+
+    .api-status-pill {
+        font-size: 0.68rem;
+        padding: 0.28rem 0.55rem;
+        max-width: 155px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .camera-badge,
+    .camera-badge-right {
+        font-size: 0.64rem;
+        padding: 0.22rem 0.5rem;
+        top: 0.5rem;
+        max-width: 46%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .camera-badge {
+        left: 0.5rem;
+    }
+
+    .camera-badge-right {
+        right: 0.5rem;
+    }
+
+    .admin-nav .nav-pill-link {
+        padding: 0.4rem 0.72rem;
+        font-size: 0.8rem;
+        min-height: 36px;
+    }
+
+    .angle-grid {
+        gap: 0.45rem;
+    }
+
+    .angle-slot {
+        padding: 0.4rem;
+    }
+
+    .angle-slot-label {
+        font-size: 0.66rem;
+    }
+
+    .auto-toggle-pill {
+        padding: 0.3rem 0.65rem;
+        font-size: 0.78rem;
+        min-height: 36px;
+    }
+
+    .segmented-tabs .nav-link {
+        padding: 0.55rem 0.65rem;
+        font-size: 0.84rem;
+    }
+
+    .form-control,
+    .form-select {
+        font-size: 16px;
     }
 }
